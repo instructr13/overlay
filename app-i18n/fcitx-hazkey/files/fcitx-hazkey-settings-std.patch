@@ -1,0 +1,6 @@
+--- a/hazkey-settings/CMakeLists.txt
++++ b/hazkey-settings/CMakeLists.txt
+@@ -16,1 +16,1 @@
+-set(CMAKE_CXX_STANDARD 17)
++set(CMAKE_CXX_STANDARD 20)
+

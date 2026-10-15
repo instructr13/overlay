@@ -1,0 +1,28 @@
+--- a/hazkey-server/Sources/hazkey-server/socketManager.swift
++++ b/hazkey-server/Sources/hazkey-server/socketManager.swift
+@@ -1,5 +1,15 @@
+ import Foundation
+
++// glibc imports SOCK_STREAM as the `__socket_type` enum (RawRepresentable,
++// RawValue == UInt32); musl defines it as a plain macro, which Swift imports
++// as Int32.  Overloading lets the same source build against both.
++private func hazkeySockType<T: RawRepresentable>(_ value: T) -> Int32
++where T.RawValue == UInt32 {
++    Int32(value.rawValue)
++}
++
++private func hazkeySockType(_ value: Int32) -> Int32 { value }
++
+ protocol SocketManagerDelegate: AnyObject {
+     func socketManager(_ manager: SocketManager, didReceiveData data: Data, from clientFd: Int32)
+         -> Data
+@@ -29,7 +39,7 @@ class SocketManager {
+     func setupSocket() throws {
+         unlink(socketPath)
+
+-        serverFd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
++        serverFd = socket(AF_UNIX, hazkeySockType(SOCK_STREAM), 0)
+         guard serverFd != -1 else {
+             throw SocketError.readFailed("Failed to create socket", errno)
+         }
+

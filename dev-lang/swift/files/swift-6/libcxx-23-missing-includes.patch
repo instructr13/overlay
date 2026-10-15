@@ -1,0 +1,93 @@
+Add the standard headers that libc++ 23 no longer pulls in transitively.
+
+llvm-runtimes/libcxx is SLOT=0, so raising the system libc++ to 23 swaps the C++
+headers used by every LLVM slot, and by the in-tree clang this build produces as
+well. libc++ 23 dropped a number of transitive includes, turning latent missing
+includes in Swift's llvm-project fork and in llbuild's vendored copy of LLVM's
+Demangle into hard errors:
+
+  llvm/Support/Error.h:1241:26
+      error: use of undeclared identifier 'errno'
+  llvm/Support/thread.h:90:12
+      error: missing '#include <__exception/terminate.h>';
+             'terminate' must be declared before it is used
+  lldb/include/lldb/lldb-private-interfaces.h:97:16
+      error: no template named 'vector' in namespace 'std'
+  llbuild/lib/llvm/Demangle/Utility.h:39:9
+      error: no member named 'terminate' in namespace 'std'
+  llbuild/lib/llvm/Demangle/ItaniumDemangle.cpp:1828:22
+      error: no template named 'is_pod' in namespace 'std'
+  <toolchain>/lib/swift/linux/libcxxstdlibshim.h:29:62
+      error: missing '#include <stdint.h>';
+             'int64_t' must be declared before it is used
+
+The Error.h, thread.h and libcxxstdlibshim.h failures surface only while
+building SwiftCompilerSources. That is compiled by the *host* swiftc with
+-cxx-interoperability-mode=default, so its C++ headers go through ClangImporter,
+i.e. an implicit Clang module build with strict declaration visibility; a
+textual #include build still picks those declarations up transitively. The lldb
+and llbuild failures are plain textual compiles and fail outright.
+
+Every hunk is load-bearing and every hunk is a single #include; dropping any one
+of them reproduces the corresponding error above. The two llbuild TUs that fail
+(ItaniumDemangle.cpp and MicrosoftDemangle.cpp) both include Utility.h, so one
+hunk there covers all of them.
+
+NOTE: the libcxxstdlibshim.h hunk fixes the copy this build *installs*, which is
+what makes the resulting toolchain able to rebuild itself. A first build on a
+system that has already moved to libc++ 23 still needs a one-time in-place fix
+of the bootstrap toolchain's own copies, which this build then replaces:
+  /usr/lib/swift-<ver>/usr/lib/swift/linux/libcxxstdlibshim.h
+  /usr/lib/swift-<ver>/usr/lib/swift/embedded/libcxxstdlibshim.h
+  /usr/lib/swift-<ver>/usr/lib/swift_static/linux/libcxxstdlibshim.h
+
+--- a/llvm-project/llvm/include/llvm/Support/Error.h
++++ b/llvm-project/llvm/include/llvm/Support/Error.h
+@@ -23,6 +23,7 @@
+ #include "llvm/Support/Format.h"
+ #include "llvm/Support/raw_ostream.h"
+ #include <cassert>
++#include <cerrno>
+ #include <cstdint>
+ #include <cstdlib>
+ #include <functional>
+--- a/llvm-project/llvm/include/llvm/Support/thread.h
++++ b/llvm-project/llvm/include/llvm/Support/thread.h
+@@ -18,6 +18,7 @@
+ 
+ #include "llvm/Config/llvm-config.h"
+ #include "llvm/Support/Compiler.h"
++#include <exception>
+ #include <optional>
+ #include <tuple>
+ #include <utility>
+--- a/llvm-project/lldb/include/lldb/lldb-private-interfaces.h
++++ b/llvm-project/lldb/include/lldb/lldb-private-interfaces.h
+@@ -15,6 +15,7 @@
+ #include "lldb/lldb-types.h"
+ #include <memory>
+ #include <set>
++#include <vector>
+ 
+ namespace llvm {
+ namespace json {
+--- a/llbuild/lib/llvm/Demangle/Utility.h
++++ b/llbuild/lib/llvm/Demangle/Utility.h
+@@ -18,8 +18,10 @@
+ #include <cstdint>
+ #include <cstdlib>
+ #include <cstring>
++#include <exception>
+ #include <iterator>
+ #include <limits>
++#include <type_traits>
+ 
+ // Stream that AST nodes write their string representation into after the AST
+ // has been parsed.
+--- a/swift/stdlib/public/Cxx/cxxshim/libcxxstdlibshim.h
++++ b/swift/stdlib/public/Cxx/cxxshim/libcxxstdlibshim.h
+@@ -1,3 +1,4 @@
++#include <cstdint>
+ #include <chrono>
+ #include <functional>
+ #include <string>

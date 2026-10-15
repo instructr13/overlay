@@ -1,0 +1,5 @@
+/metadata/md5-cache/
+distfiles/
+/packages/*
+.gentoo-data
+
